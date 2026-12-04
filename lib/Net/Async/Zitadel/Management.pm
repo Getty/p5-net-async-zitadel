@@ -3,7 +3,7 @@ package Net::Async::Zitadel::Management;
 # ABSTRACT: Async client for Zitadel Management API v1
 
 use Moo;
-use JSON::MaybeXS qw(encode_json decode_json);
+use JSON::MaybeXS qw(encode_json decode_json JSON);
 use HTTP::Request;
 use MIME::Base64 qw(encode_base64);
 use URI;
@@ -97,7 +97,7 @@ sub list_users_f {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
-            asc    => $args{asc}    // JSON::MaybeXS::true,
+            asc    => $args{asc}    // JSON->true,
         },
         $args{queries} ? (queries => $args{queries}) : (),
     });
@@ -122,11 +122,11 @@ sub create_human_user_f {
         },
         email => {
             email           => $args{email} // _require('email required'),
-            isEmailVerified => $args{email_verified} // JSON::MaybeXS::false,
+            isEmailVerified => $args{email_verified} // JSON->false,
         },
         $args{phone} ? (phone => {
             phone           => $args{phone},
-            isPhoneVerified => $args{phone_verified} // JSON::MaybeXS::false,
+            isPhoneVerified => $args{phone_verified} // JSON->false,
         }) : (),
         $args{password} ? (password => $args{password}) : (),
     });
@@ -190,7 +190,7 @@ sub list_service_users_f {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
-            asc    => $args{asc}    // JSON::MaybeXS::true,
+            asc    => $args{asc}    // JSON->true,
         },
         queries => [
             { typeQuery => { type => 'TYPE_MACHINE' } },

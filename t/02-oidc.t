@@ -4,7 +4,7 @@ use warnings;
 
 use Test::More;
 use Test::Exception;
-use JSON::MaybeXS qw(encode_json);
+use JSON::MaybeXS qw(encode_json JSON);
 use Future;
 
 use Net::Async::Zitadel::OIDC;
@@ -391,7 +391,7 @@ sub _discovery {
 {
     my $http = Local::MockHTTP->new(
         _ok(_discovery()),
-        _ok({ active => JSON::MaybeXS::true, sub => 'user-123' }),
+        _ok({ active => JSON->true, sub => 'user-123' }),
     );
 
     my $oidc = Net::Async::Zitadel::OIDC->new(

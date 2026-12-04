@@ -4,7 +4,7 @@ use warnings;
 
 use Test::More;
 use Test::Exception;
-use JSON::MaybeXS qw(encode_json decode_json);
+use JSON::MaybeXS qw(encode_json decode_json JSON);
 use Future;
 use MIME::Base64 qw(decode_base64);
 
@@ -45,6 +45,7 @@ use Net::Async::Zitadel::Error;
     # Subclass that short-circuits _request_f to just record calls.
     package Local::Recorder;
     use Moo;
+    use JSON::MaybeXS qw(JSON);
     extends 'Net::Async::Zitadel::Management';
 
     has calls => (is => 'rw', default => sub { [] });
@@ -52,7 +53,7 @@ use Net::Async::Zitadel::Error;
     sub _request_f {
         my ($self, $method, $path, $body) = @_;
         push @{ $self->calls }, [$method, $path, $body];
-        return Future->done({ ok => JSON::MaybeXS::true });
+        return Future->done({ ok => JSON->true });
     }
 }
 
@@ -235,7 +236,7 @@ sub _recorder {
 {
     my $m = _recorder();
 
-    $m->set_password_f('u1', password => 's3cr3t!', change_required => JSON::MaybeXS::true);
+    $m->set_password_f('u1', password => 's3cr3t!', change_required => JSON->true);
     $m->request_password_reset_f('u1');
     $m->set_user_metadata_f('u1', 'dept', 'engineering');
     $m->get_user_metadata_f('u1', 'dept');

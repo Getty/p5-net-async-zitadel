@@ -22,6 +22,7 @@ use Net::Async::Zitadel::Error;
 {
     package Local::Recorder;
     use Moo;
+    use JSON::MaybeXS qw(JSON);
     extends 'Net::Async::Zitadel::Management';
 
     has calls => (is => 'rw', default => sub { [] });
@@ -29,7 +30,7 @@ use Net::Async::Zitadel::Error;
     sub _request_f {
         my ($self, $method, $path, $body) = @_;
         push @{ $self->calls }, [$method, $path, $body];
-        return Future->done({ ok => JSON::MaybeXS::true });
+        return Future->done({ ok => JSON->true });
     }
 }
 
@@ -88,13 +89,13 @@ sub _recorder {
         keys_endpoint    => 'https://k',
         header_name      => 'x',
         audience         => 'a',
-        provider_options => { isCreationAllowed => JSON::MaybeXS::true },
+        provider_options => { isCreationAllowed => JSON->true },
     );
     $m->create_google_idp_f(
         name             => 'G',
         client_id        => 'c',
         client_secret    => 's',
-        provider_options => { isAutoCreation => JSON::MaybeXS::true },
+        provider_options => { isAutoCreation => JSON->true },
     );
     $m->create_azuread_idp_f(
         name          => 'A',

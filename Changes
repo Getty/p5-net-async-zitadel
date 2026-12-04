@@ -45,6 +45,9 @@ Revision history for Net-Async-Zitadel
       redirects, so the Authorization header is never resent elsewhere.
     - IO::Async::SSL is now declared as a dependency; Net::Async::HTTP needs
       it for every https:// request, so a fresh install failed on first use.
+    - Net::Async::Zitadel::Management compiles with every JSON::MaybeXS
+      release; it no longer needs the true() and false() functions that only
+      JSON::MaybeXS 1.004 and later provide.
 
 0.001     2026-03-14 05:01:52Z
 
