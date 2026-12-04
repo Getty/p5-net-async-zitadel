@@ -1,3 +1,4 @@
+requires 'perl', '5.010';
 requires 'Crypt::JWT';
 requires 'Future';
 requires 'HTTP::Request';
@@ -13,6 +14,7 @@ requires 'URI';
 on test => sub {
     requires 'Crypt::PK::ECC';
     requires 'Crypt::PK::RSA';
+    requires 'Path::Tiny';
     requires 'Test::Exception';
     requires 'Test::More';
 };

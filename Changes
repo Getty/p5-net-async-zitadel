@@ -48,6 +48,8 @@ Revision history for Net-Async-Zitadel
     - Net::Async::Zitadel::Management compiles with every JSON::MaybeXS
       release; it no longer needs the true() and false() functions that only
       JSON::MaybeXS 1.004 and later provide.
+    - Perl 5.10 is now declared as the minimum version, so an older perl
+      declines the install instead of failing to compile the modules.
 
 0.001     2026-03-14 05:01:52Z
 
