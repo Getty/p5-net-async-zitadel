@@ -16,5 +16,5 @@ on test => sub {
     requires 'Crypt::PK::RSA';
     requires 'Path::Tiny';
     requires 'Test::Exception';
-    requires 'Test::More';
+    requires 'Test::More', '0.96';
 };
