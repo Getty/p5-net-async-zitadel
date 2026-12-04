@@ -1,0 +1,48 @@
+---
+claimed_at: 2026-12-04T11:27:43Z
+claimed_by: ct-1204
+class: standard
+completed: 2026-12-04T11:27:43Z
+created: 2026-12-04T09:04:06Z
+id: 9
+priority: high
+started: 2026-12-04T11:27:43Z
+status: done
+tags:
+- cpantesters
+- tests
+title: '0.001 CPAN Testers: the FAIL reports of Net-Async-Zitadel 0.001'
+updated: 2026-12-04T11:27:43Z
+---
+
+Net-Async-Zitadel 0.001 on CPAN Testers (2026-12-04): 4 FAIL, 240 PASS. The causes below are grouped by the first failing file and its first message; they are leads, not findings.
+
+Groups (count, first failing file :: first message; perl/OS):
+  4x t/00-load.t :: at t/00-load.t line 5.
+     5.20.0/linux, 5.22.2/linux, 5.24.0/linux, 5.24.2/freebsd
+
+Coordinator's reading: JSON::MaybeXS before 1.004 has no true/false functions; lib/Net/Async/Zitadel/Management.pm uses JSON::MaybeXS::true. Raise the floor (or stop relying on them). No minimum perl declared either: check and declare.
+
+Commits on main since 0.001 that touch a failing test file (may already cover a cause; confirm against the reports):
+t/00-load.t
+  819026c Error.pm: split into one package per file (mirror www-zitadel #4)
+t/01-construction.t
+  13541de Build the default HTTP client with a timeout and no redirects (k7)
+  2f7b9f0 Fix facade constructor: strip own keys before IO::Async::Notifier
+t/02-oidc.t
+  16a5486 Refresh the JWKS only for an unknown kid, rate-limited (k6)
+  cce6fd7 Keep a cancelled caller from poisoning the shared JWKS fetch (k5)
+
+Done: every cause either fixed here (test red before, green after) or shown to be fixed on main already (name the commit) or a genuine platform limit (skip with reason, only there). Full suite green.
+
+2026-12-04 10:35 WIP: cause confirmed in all 4 FAIL reports (5.20.0/5.22.2/5.24.0 linux, 5.24.2 freebsd): JSON::MaybeXS 1.003005-1.003009 installed, which has no true()/false() functions; Management.pm (and t/02, t/03, t/04-management-sync) used the JSON::MaybeXS::true/false barewords -> 'Bareword not allowed while strict subs'. Reproduced locally by running prove -lr against the real JSON-MaybeXS-1.003009 (BackPAN): 5 test files red. Decision (mine): stop relying on the functions instead of raising the floor -- use JSON->true/JSON->false via the JSON class constant, which every JSON::MaybeXS release exports and whose POD recommends; also the getty-perl-core house rule. No version pin needed. New t/05-json-booleans.t deletes true/false from the JSON::MaybeXS stash before loading the client: red on main with the exact report message, green after.
+
+2026-12-04 10:45 Cause 1 (JSON::MaybeXS < 1.004, all 4 FAILs) fixed in bacb4f1 on ct-1204: Management.pm uses JSON->true/false via the imported JSON constant; tests likewise (test packages Local::Recorder import JSON themselves, else JSON->true resolves to class JSON). New t/05-json-booleans.t red on main (Bareword "JSON::MaybeXS::true" not allowed ... Management.pm line 102), green now. Full suite prove -lr t: 393 tests PASS with JSON::MaybeXS 1.004008 and the real 1.003009, each with Cpanel::JSON::XS and JSON::PP backend (Cpanel hidden by exact @INC hook via PERL5OPT). No cpanfile pin needed.
+
+2026-12-04 11:21 Cause 2 (no minimum perl) fixed in 7a34010: cpanfile requires perl 5.010 (dzil build -> META runtime perl 5.010, Makefile.PL MIN_PERL_VERSION 5.010). Evidence: perlver over lib/t/examples = v5.10.0 (defined-or, e.g. Zitadel.pm:53); perl:5.8 container compile probe (CPAN deps stubbed) fails on Management.pm line 96 and OIDC.pm; perl:5.10 same probe: all lib/t syntax OK; full suite in perl:5.10.1 container PASS (393 tests) with 5.10-capable deps Future 0.50, IO::Async 0.802, Net::Async::HTTP 0.48, IO::Async::SSL 0.24, Metrics::Any 0.05, Struct::Dumb 0.14. Decision (mine): 5.010, the code's own floor -- not 5.020 although current Future 0.54 needs 5.020 and IO::Async 0.805/Net::Async::HTTP 0.50 need 5.014; deps declare their own floors, and 0.001 already PASSed on 5.10.1/5.14-5.18 with older deps. Rewriting // for 5.8 is no option: dozens of uses and no async dep runs there. New t/06-cpanfile.t (Path::Tiny added as test dep) red against the old cpanfile, green now.
+
+2026-12-04 11:26 Test::More 0.96 (coordinator's addition) in e95f8a5: cpanfile on test requires Test::More 0.96; t/06-cpanfile.t test 3 red before, green after. Containers: perl 5.10.1 (core Test::More 0.92) has no subtest(), perl 5.12.5 (core 0.94) fails a subtest without plan; both PASS after installing Test::More 0.96. Only t/10-integration.t (live, skipped offline) uses subtest; every test uses done_testing (0.88+).
+
+2026-12-04 11:26 Also found: the sync twin p5-www-zitadel uses the same JSON::MaybeXS::true/false barewords (lib/WWW/Zitadel/Management.pm lines 110, 135, 139, 203; t/02-oidc.t, t/03-management.t) -> same compile failure with JSON::MaybeXS < 1.004; its card k11 is in progress there. Not fixed from here.
+
+2026-12-04 11:26 Done on branch ct-1204 (3 commits, not pushed): bacb4f1 JSON->true/false instead of JSON::MaybeXS::true/false (the only cause of all 4 FAILs); 7a34010 requires perl 5.010; e95f8a5 test requires Test::More 0.96. Each with a test red before/green after (t/05-json-booleans.t, t/06-cpanfile.t). Offline prove -lr t: 396 tests PASS on perl 5.40, live t/10-integration.t skipped (ZITADEL_ISSUER unset). Also PASS with the real JSON::MaybeXS 1.003009 and JSON::PP backend, and full suite PASS in perl:5.10.1 container with 5.10-capable deps.
