@@ -1,6 +1,17 @@
 Revision history for Net-Async-Zitadel
 
 {{$NEXT}}
+    - Requests that carry credentials (Management API, `token_f`,
+      `introspect_f`, `userinfo_f`) follow no redirect, also with an `http`
+      client that is set up to; a 3xx answer is
+      Net::Async::Zitadel::Error::API naming the target origin. Discovery and
+      JWKS follow a redirect only within the same origin, also with the
+      default client.
+    - The `issuer` of the discovery document has to match the configured one
+      (a slash at the end aside), else Net::Async::Zitadel::Error::Validation before any
+      endpoint of the document is used.
+    - Redacting secrets in error texts looks at the first 64 KiB of an answer,
+      which bounds its run time, and replaces overlapping values completely.
     - Security: the Management client escapes every value that goes into the
       path (ids, metadata keys, domains, role keys, grant ids), as
       WWW::Zitadel does. A value that is exactly "." or ".." raises
@@ -70,7 +81,8 @@ Revision history for Net-Async-Zitadel
       its original error and no longer costs a request to Zitadel.
     - The default HTTP client now times out after 30 seconds instead of
       waiting for ever on a server that never answers, and follows no
-      redirects, so the Authorization header is never resent elsewhere.
+      redirects of its own, so the Authorization header is never resent
+      elsewhere.
     - IO::Async::SSL is now declared as a dependency; Net::Async::HTTP needs
       it for every https:// request, so a fresh install failed on first use.
     - Net::Async::Zitadel::Management compiles with every JSON::MaybeXS

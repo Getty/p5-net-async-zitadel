@@ -141,8 +141,9 @@ L</management>.
 
 Lazy-built L<Net::Async::HTTP> instance, added as a child notifier. The
 default client is built with C<timeout =E<gt> 30> (seconds per request),
-C<max_redirects =E<gt> 0> (a redirect is returned as the response, never
-followed, so the C<Authorization> header is not resent) and
+C<max_redirects =E<gt> 0> (the client follows no redirect of its own, so the
+C<Authorization> header is not resent; L<Net::Async::Zitadel::OIDC> follows
+one within the same origin for discovery and JWKS) and
 C<fail_on_error =E<gt> 0> (non-2xx responses reach the clients, which raise
 typed errors). Pass your own C<http> to change any of this.
 

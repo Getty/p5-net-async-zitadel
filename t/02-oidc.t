@@ -44,7 +44,7 @@ use Net::Async::Zitadel::Error;
     }
 
     sub GET         { $_[0]->_next('GET',         @_[1..$#_]) }
-    sub do_request  { my ($self, %args) = @_; $self->_next('do_request', %args) }
+    sub do_request  { my ($self, %args) = @_; $self->_next('do_request', request => $args{request}) }
 }
 
 sub _ok { Future->done(Local::Response->new(is_success => 1, status_line => '200 OK', decoded_content => encode_json($_[0]))) }
@@ -53,6 +53,7 @@ sub _never { Future->new }  # never resolves — simulates timeout
 
 sub _discovery {
     return {
+        issuer                 => 'https://zitadel.example.com',
         jwks_uri               => 'https://zitadel.example.com/oauth/v2/keys',
         token_endpoint         => 'https://zitadel.example.com/oauth/v2/token',
         userinfo_endpoint      => 'https://zitadel.example.com/oidc/v1/userinfo',
@@ -299,7 +300,7 @@ sub _discovery {
 
 {
     my $http = Local::MockHTTP->new(
-        _ok({ token_endpoint => 'https://zitadel.example.com/oauth/v2/token' }),
+        _ok({ issuer => 'https://zitadel.example.com', token_endpoint => 'https://zitadel.example.com/oauth/v2/token' }),
     );
 
     my $oidc = Net::Async::Zitadel::OIDC->new(

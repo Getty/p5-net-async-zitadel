@@ -64,7 +64,9 @@ sub _request_f {
         $req->content(encode_json($body));
     }
 
-    return $self->http->do_request(request => $req)->else(sub {
+    # max_redirects => 0: the token and the body are for base_url alone, also
+    # with an http client that follows redirects.
+    return $self->http->do_request(request => $req, max_redirects => 0)->else(sub {
         my ($reason, $category, $response) = @_;
         # An http client with fail_on_error fails the Future for an answer of
         # the server too; that one is handled like any other answer.
@@ -75,6 +77,14 @@ sub _request_f {
         ));
     })->then(sub {
         my ($response) = @_;
+        if ($response->status_line =~ /\A3/) {
+            my $note = Net::Async::Zitadel::ErrorText::redirect_note($response, $url);
+            return Future->fail(Net::Async::Zitadel::Error::API->new(
+                message     => 'API error: ' . $response->status_line . ", $note",
+                http_status => $response->status_line,
+                api_message => $note,
+            ));
+        }
         my $content = $response->decoded_content;
         my ($data, $json_error);
         if (defined $content && length $content) {
@@ -904,6 +914,10 @@ L<Net::Async::Zitadel::Error::API>, and a request that gets no answer
 client sent in secret is replaced by C<[redacted]> in an error, and a
 successful answer that is not JSON is described by status, content type and
 length only.
+
+No redirect is followed, also not by an C<http> client that is set up to follow
+them: a C<3xx> answer is a L<Net::Async::Zitadel::Error::API> naming the origin
+it points to.
 
 Every value that is interpolated into the path - ids, metadata keys, domain
 names, role keys, grant ids - is escaped. A value that is exactly C<.> or

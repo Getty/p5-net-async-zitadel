@@ -35,6 +35,7 @@ sub res {
 }
 
 my %doc = (
+    issuer                 => 'https://z.example.com',
     jwks_uri               => 'https://z.example.com/keys',
     token_endpoint         => 'https://z.example.com/token',
     userinfo_endpoint      => 'https://z.example.com/userinfo',

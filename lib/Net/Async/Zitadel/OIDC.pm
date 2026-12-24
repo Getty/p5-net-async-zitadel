@@ -125,6 +125,14 @@ sub _send_f {
     });
 }
 
+# A request that carries credentials follows no redirect, also not with an
+# http client that is set up to follow them: they are for the endpoint alone.
+sub _send_credentials_f {
+    my ($self, $label, $request) = @_;
+    return $self->_send_f($label,
+        $self->http->do_request(request => $request, max_redirects => 0));
+}
+
 sub _shorten {
     my ($self, $body) = @_;
     return undef unless defined $body;
@@ -175,11 +183,62 @@ sub _api_message {
 # The failed Future for an endpoint that answered, but not successfully.
 sub _endpoint_error_f {
     my ($self, $response, $label, @secrets) = @_;
+    if ($response->status_line =~ /\A3/) {
+        my $url  = eval { $response->request->uri } // $self->issuer;
+        my $note = Net::Async::Zitadel::ErrorText::redirect_note($response, $url);
+        return Future->fail(Net::Async::Zitadel::Error::API->new(
+            message     => $label . ' failed: ' . $response->status_line . ", $note",
+            http_status => $response->status_line,
+            api_message => $note,
+        ));
+    }
     return Future->fail(Net::Async::Zitadel::Error::API->new(
         message     => $label . ' failed: ' . $response->status_line,
         http_status => $response->status_line,
         api_message => $self->_api_message($response, @secrets),
     ));
+}
+
+# The discovery document or the keys. A redirect is followed only within the
+# origin asked (scheme, host and port): another one could name its own
+# endpoints or keys.
+sub _fetch_document_f {
+    my ($self, $url, $label, $at, $hops) = @_;
+    $at //= URI->new($url);
+    $hops //= 0;
+
+    return $self->_send_f($label, $self->http->GET($at, max_redirects => 0))->then(sub {
+        my ($response) = @_;
+        return Future->done($response) unless $response->status_line =~ /\A3/;
+
+        my $location = $response->header('Location');
+        my $next = defined $location ? URI->new_abs($location, $at) : undef;
+        my $note;
+        if (!$next || !Net::Async::Zitadel::ErrorText::same_origin($next, $url)) {
+            $note = Net::Async::Zitadel::ErrorText::redirect_note($response, $at);
+        }
+        elsif ($hops >= 5) {
+            $note = 'too many redirects';
+        }
+        return $self->_fetch_document_f($url, $label, $next, $hops + 1)
+            unless defined $note;
+
+        return Future->fail(Net::Async::Zitadel::Error::API->new(
+            message     => "$label failed: " . $response->status_line . ", $note",
+            http_status => $response->status_line,
+            api_message => $note,
+        ));
+    });
+}
+
+# OpenID Connect Discovery 4.3: the document has to name the issuer it was
+# asked for, a slash at the end aside.
+sub _is_issuer {
+    my ($self, $named) = @_;
+    return 0 unless defined $named && !ref $named;
+    my $wanted = $self->issuer;
+    s{/\z}{} for $named, $wanted;
+    return $named eq $wanted;
 }
 
 # --- Discovery ---
@@ -191,9 +250,10 @@ sub discovery_f {
         return Future->done($self->_discovery_cache);
     }
 
-    my $url = $self->issuer . '/.well-known/openid-configuration';
+    (my $url = $self->issuer) =~ s{/\z}{};
+    $url .= '/.well-known/openid-configuration';
 
-    return $self->_send_f('Discovery', $self->http->GET(URI->new($url)))->then(sub {
+    return $self->_fetch_document_f($url, 'Discovery')->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
             return Future->fail(Net::Async::Zitadel::Error::Network->new(
@@ -202,6 +262,10 @@ sub discovery_f {
         }
         return $self->_decode_json_body_f($response, 'Discovery')->then(sub {
             my ($doc) = @_;
+            my $named = ref $doc eq 'HASH' ? $doc->{issuer} : undef;
+            return Future->fail(Net::Async::Zitadel::Error::Validation->new(
+                message => 'Discovery document does not name the configured issuer',
+            )) unless $self->_is_issuer($named);
             $self->_discovery_cache($doc);
             $self->_discovery_expires(time() + $self->discovery_ttl);
             return Future->done($doc);
@@ -237,7 +301,7 @@ sub jwks_f {
             // return Future->fail(Net::Async::Zitadel::Error::Validation->new(
                 message => 'No jwks_uri in discovery document',
             ));
-        return $self->_send_f('JWKS fetch', $self->http->GET(URI->new($jwks_uri)));
+        return $self->_fetch_document_f($jwks_uri, 'JWKS fetch');
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
@@ -345,7 +409,7 @@ sub userinfo_f {
             ));
         my $req = HTTP::Request->new(GET => $endpoint);
         $req->header(Authorization => "Bearer $access_token");
-        return $self->_send_f('UserInfo', $self->http->do_request(request => $req));
+        return $self->_send_credentials_f('UserInfo', $req);
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
@@ -387,7 +451,7 @@ sub introspect_f {
         $req->header('Content-Type' => 'application/x-www-form-urlencoded');
         $req->content($form->query);
 
-        return $self->_send_f('Introspection', $self->http->do_request(request => $req));
+        return $self->_send_credentials_f('Introspection', $req);
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
@@ -422,7 +486,7 @@ sub token_f {
         $req->header('Content-Type' => 'application/x-www-form-urlencoded');
         $req->content($form->query);
 
-        return $self->_send_f('Token endpoint', $self->http->do_request(request => $req));
+        return $self->_send_credentials_f('Token endpoint', $req);
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
@@ -535,6 +599,18 @@ L<Net::Async::Zitadel::Error::API> carrying C<http_status> and C<api_message>
 so is a successful answer of any endpoint whose body is not JSON. A request
 that gets no answer, and a discovery document or JWKS that cannot be fetched,
 is a L<Net::Async::Zitadel::Error::Network>.
+
+The C<userinfo>, C<introspect> and C<token> requests carry credentials and
+follow no redirect, also not with an C<http> client that is set up to follow
+them: a C<3xx> answer is a L<Net::Async::Zitadel::Error::API> naming the origin
+it points to. Discovery and JWKS follow a redirect only within the same origin
+(scheme, host and port), with every client; one that leads elsewhere is such an
+error too.
+
+The C<issuer> of the discovery document has to be the configured one, a slash
+at the end aside, else the Future fails with a
+L<Net::Async::Zitadel::Error::Validation> before any endpoint of the document
+is used.
 
 =attr issuer
 

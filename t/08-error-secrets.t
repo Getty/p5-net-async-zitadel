@@ -41,9 +41,14 @@ sub no_secret {
 # was sent and once URL-decoded.
 sub mirror {
     my ($req) = @_;
-    my $body = $req->content;
-    (my $plain = $body) =~ s/\+/ /g;
-    $plain =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    my $body  = $req->content;
+    my $plain = $body;
+    # Only a form body is URL-encoded; decoding a JSON one would turn a "+"
+    # of a secret into a space, which is no longer what the client sent.
+    if (($req->content_type // '') eq 'application/x-www-form-urlencoded') {
+        $plain =~ s/\+/ /g;
+        $plain =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    }
     return HTTP::Response->new(502, 'Bad Gateway', [ 'Content-Type' => 'text/html' ],
         join "\n", '<html>', $req->header('Authorization') // '', $body, $plain);
 }
@@ -55,6 +60,7 @@ sub page {
 }
 
 our %doc = (
+    issuer                 => 'https://z.example.com',
     jwks_uri               => 'https://z.example.com/keys',
     token_endpoint         => 'https://z.example.com/token',
     userinfo_endpoint      => 'https://z.example.com/userinfo',

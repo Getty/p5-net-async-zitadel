@@ -48,7 +48,7 @@ my $JWKS_URI = "$ISSUER/oauth/v2/keys";
         push @{ $self->{gets} }, "$url";
         my $doc = "$url" eq $self->{jwks_uri}
             ? $self->{jwks}
-            : { jwks_uri => $self->{jwks_uri} };
+            : { issuer => $ISSUER, jwks_uri => $self->{jwks_uri} };
         return Future->done(Local::Response->new(
             decoded_content => JSON::MaybeXS::encode_json($doc),
         ));
