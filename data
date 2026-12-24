@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-24T15:22:04Z
+created: 2026-12-24T14:31:44Z
+id: 15
+priority: low
+started: 2026-12-24T14:46:09Z
+status: done
+title: 'Issuer mismatch: name the expected issuer in the error'
+updated: 2026-12-24T15:22:04Z
+---
+
+A token whose `iss` does not match fails with "JWT: iss claim scalar check failed at ... line N". It names neither the expected nor the received issuer, so a difference like a slash at the end is hard to see.
+
+Wanted: the error names the issuer that was expected. The received value comes from an unverified or foreign token: only name it if it goes through the same shortening and redaction as other error texts.
+
+Both dists change alike (p5-www-zitadel and p5-net-async-zitadel). Done when: a test in each checks the text of the error.
+
+Worktree nacht, uncommittet, wie sync k18. prove 15 Dateien PASS.
