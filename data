@@ -1,0 +1,15 @@
+---
+class: standard
+completed: 2026-12-24T05:19:42Z
+created: 2026-12-24T04:47:59Z
+id: 14
+priority: medium
+started: 2026-12-24T05:19:42Z
+status: done
+title: Declare the perl floor the dependencies need
+updated: 2026-12-24T05:19:42Z
+---
+
+Installing on the declared perl 5.010 fails: dependencies need a newer perl. Done: cpanfile, README, test and Changes name the floor, proven by an install run on it.
+
+Floor is 5.020 (Future). cpanfile, README, t/06, Changes. prove -lr t green (integration test skipped); smoke 5.20 and 5.40 PASS. Uncommitted.
