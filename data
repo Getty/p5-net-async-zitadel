@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-24T02:08:42Z
+created: 2026-12-15T08:09:52Z
+id: 10
+priority: high
+started: 2026-12-24T00:30:22Z
+status: done
+tags:
+- sibling
+title: 'Management: non-JSON 2xx raises, api_message from the body, metadata key "0"'
+updated: 2026-12-24T02:08:42Z
+---
+
+Follow WWW::Zitadel: Management _request raises Error::API for a non-empty 2xx body that is not JSON (empty body stays {}); for error answers without JSON api_message carries the start of the body (200 chars, "..."); set_user_metadata_f and get_user_metadata_f accept the key "0" (defined && length). Each with a test that was red before, Changes entry.
+
+Umgesetzt, Baum commit-fertig (nicht committet): non-JSON 2xx -> Error::API, api_message aus Body (200 Zeichen), Metadaten-Schluessel 0, Crypt::JWT 0.024. prove -lr t: 411 Tests PASS, Integration uebersprungen. Kein WWW::Zitadel-Pin noetig (kein geteilter Code). Drift fuer eigene Karte in diesem Repo: Management setzt Pfadsegmente unescaped ein (WWW::Zitadel nutzt _esc); OIDC meldet token/introspect/userinfo-Fehler als Error::Network ohne api_message (WWW: Error::API).
+
+Nacharbeit nach Review. Entscheidung des Hubs: eine 2xx-Antwort ohne JSON traegt nur Status, Content-Type und Laenge (ersetzt die Vorgabe mit Body-Anfang); gesendete Geheimnisse stehen in Fehlern als [redacted]. Alle Testdateien PASS (709).
