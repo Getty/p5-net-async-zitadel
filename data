@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-24T02:08:50Z
+created: 2026-12-24T00:33:22Z
+id: 11
+priority: high
+started: 2026-12-24T00:33:37Z
+status: done
+tags:
+- sibling
+title: Management paths and OIDC errors as in WWW::Zitadel
+updated: 2026-12-24T02:08:50Z
+---
+
+Path segments are escaped like in WWW::Zitadel. token_f, introspect_f and userinfo_f report HTTP error answers as Error::API with api_message, transport failures as Error::Network. A successful OIDC answer without JSON gives a typed error, as in WWW::Zitadel.
+
+Umgesetzt, Baum commit-fertig zusammen mit k10. Alle Testdateien PASS (568 Tests, prove -l in Gruppen), Integration uebersprungen.
+
+Nachtrag: Punktsegmente werden abgelehnt, Transportfehler in Management als Error::Network. prove -lr t: 623 PASS.
+
+Nacharbeit nach Review. Entscheidung des Hubs: eine 2xx-Antwort ohne JSON traegt nur Status, Content-Type und Laenge (ersetzt die Vorgabe mit Body-Anfang); gesendete Geheimnisse stehen in Fehlern als [redacted]. Alle Testdateien PASS (709).
