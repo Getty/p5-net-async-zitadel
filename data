@@ -1,0 +1,16 @@
+---
+class: standard
+completed: 2026-12-24T14:31:38Z
+created: 2026-12-24T02:09:03Z
+id: 13
+priority: low
+started: 2026-12-24T09:01:35Z
+status: done
+title: 'Issuer with a trailing slash: verify_token compares iss exactly; error texts:
+  smaller limit'
+updated: 2026-12-24T14:31:38Z
+---
+
+Discovery ignores a trailing slash of the issuer, verify_token does not, so a client configured with 'https://x/' rejects tokens with 'https://x'. Redaction of a 64 KiB error text can take seconds in odd cases; a smaller limit would do.
+
+Worktree .claude/worktrees/nacht, uncommittet, gleicher Stand wie sync (k16/k17 dort). prove -lr t gegen den Sync-Worktree: 15 Dateien PASS.
