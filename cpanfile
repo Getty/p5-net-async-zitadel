@@ -1,4 +1,4 @@
-requires 'perl', '5.010';
+requires 'perl', '5.020';   # Future needs it
 requires 'Crypt::JWT', '0.024';   # verify_iss and verify_aud fail on a missing claim
 requires 'Future';
 requires 'HTTP::Request';

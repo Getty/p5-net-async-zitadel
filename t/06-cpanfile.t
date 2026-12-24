@@ -10,12 +10,12 @@ my $cpanfile = path($FindBin::Bin)->parent->child('cpanfile');
 plan skip_all => 'no cpanfile next to t/' unless $cpanfile->exists;
 my $text = $cpanfile->slurp_utf8;
 
-# lib/ uses the defined-or operator, which arrived in perl 5.10; an older
-# perl has to decline the install instead of failing to compile the modules.
+# Future, a runtime dependency, needs perl 5.20; an older perl has to decline
+# the install instead of failing on the dependencies.
 my ($perl) = $text =~ /^\s*requires\s+'perl',\s*'([^']+)'/m;
 ok defined $perl, 'cpanfile declares the minimum perl';
-cmp_ok $perl // 0, '>=', 5.010,
-    'minimum perl is at least 5.010, the defined-or operator lib/ uses';
+cmp_ok $perl // 0, '>=', 5.020,
+    'minimum perl is at least 5.020, which Future needs';
 
 # t/10-integration.t runs subtests without a plan of their own; the implicit
 # done_testing() there arrived in Test::More 0.96. perl 5.10.1 ships 0.92

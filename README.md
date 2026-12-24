@@ -12,7 +12,7 @@ synchronous method has an async `_f` twin.
 
 ## Installation
 
-Requires perl 5.10 or later.
+Requires perl 5.20 or later.
 
 ```bash
 cpanm Net::Async::Zitadel
