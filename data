@@ -1,0 +1,9 @@
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":13,"ts":"2026-12-24T14:31:38Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":15,"ts":"2026-12-24T14:31:44Z"}
+{"action":"move","agent":"fleet-worker","detail":"in-progress","task_id":15,"ts":"2026-12-24T14:46:09Z"}
+{"action":"handoff","agent":"fleet-worker","detail":"review","task_id":15,"ts":"2026-12-24T15:12:08Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":15,"ts":"2026-12-24T15:22:04Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":16,"ts":"2026-12-24T15:29:22Z"}
+{"action":"move","agent":"fleet-worker","detail":"in-progress","task_id":16,"ts":"2026-12-24T15:31:01Z"}
+{"action":"handoff","agent":"fleet-worker","detail":"review","task_id":16,"ts":"2026-12-24T15:33:58Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":16,"ts":"2026-12-24T15:37:53Z"}
