@@ -12,6 +12,8 @@ synchronous method has an async `_f` twin.
 
 ## Installation
 
+Requires perl 5.10 or later.
+
 ```bash
 cpanm Net::Async::Zitadel
 ```
@@ -219,8 +221,8 @@ Three exception types:
 | Class | When raised |
 |---|---|
 | `Net::Async::Zitadel::Error::Validation` | Missing/invalid arguments, empty issuer/base_url |
-| `Net::Async::Zitadel::Error::Network` | OIDC endpoint HTTP failures |
-| `Net::Async::Zitadel::Error::API` | Management API non-2xx responses |
+| `Net::Async::Zitadel::Error::Network` | A request that never reached a server (refused, timeout, TLS), and a discovery document or JWKS that cannot be fetched |
+| `Net::Async::Zitadel::Error::API` | An answer that was not successful from the Management API or from the `token`, `introspect` and `userinfo` endpoints; a response body that is not JSON |
 
 ## Testing
 

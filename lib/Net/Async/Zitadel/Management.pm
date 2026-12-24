@@ -7,8 +7,10 @@ use JSON::MaybeXS qw(encode_json decode_json JSON);
 use HTTP::Request;
 use MIME::Base64 qw(encode_base64);
 use URI;
+use URI::Escape qw(uri_escape_utf8);
 use Future;
 use Net::Async::Zitadel::Error;
+use Net::Async::Zitadel::ErrorText ();
 use namespace::clean;
 
 our $VERSION = '0.002';
@@ -62,15 +64,34 @@ sub _request_f {
         $req->content(encode_json($body));
     }
 
-    return $self->http->do_request(request => $req)->then(sub {
+    return $self->http->do_request(request => $req)->else(sub {
+        my ($reason, $category, $response) = @_;
+        # An http client with fail_on_error fails the Future for an answer of
+        # the server too; that one is handled like any other answer.
+        return Future->done($response)
+            if ($category // '') eq 'http' && $response && !$response->is_success;
+        return Future->fail(Net::Async::Zitadel::Error::Network->new(
+            message => 'API request failed: ' . $reason,
+        ));
+    })->then(sub {
         my ($response) = @_;
-        my $data;
-        if ($response->decoded_content && length $response->decoded_content) {
-            eval { $data = decode_json($response->decoded_content) };
+        my $content = $response->decoded_content;
+        my ($data, $json_error);
+        if (defined $content && length $content) {
+            eval { $data = decode_json($content); 1 } or $json_error = 1;
         }
 
         unless ($response->is_success) {
-            my $api_msg = $data && $data->{message} ? $data->{message} : undef;
+            # What the client sent in secret must not come back in an error; redact
+            # before shortening, so that no part of a secret survives the cut.
+            my @secrets = ($self->token, Net::Async::Zitadel::ErrorText::body_secrets($body));
+            my $api_msg;
+            if (ref $data eq 'HASH' && $data->{message}) {
+                $api_msg = Net::Async::Zitadel::ErrorText::redact($data->{message}, @secrets);
+            }
+            elsif ($json_error) {
+                $api_msg = _shorten(Net::Async::Zitadel::ErrorText::redact($content, @secrets));
+            }
             my $msg = 'API error: ' . $response->status_line;
             $msg .= " - $api_msg" if $api_msg;
             return Future->fail(Net::Async::Zitadel::Error::API->new(
@@ -80,14 +101,49 @@ sub _request_f {
             ));
         }
 
+        # A 2xx body that is not JSON - the page of a proxy, a wrong base_url -
+        # is a fault of the server. No body is {}.
+        if ($json_error) {
+            my $summary = Net::Async::Zitadel::ErrorText::summary($response, $content);
+            return Future->fail(Net::Async::Zitadel::Error::API->new(
+                message     => 'API response is not valid JSON: ' . $summary,
+                http_status => $response->status_line,
+                api_message => $summary,
+            ));
+        }
+
         return Future->done($data // {});
     });
+}
+
+# The start of a body that is not JSON, for an error message.
+sub _shorten {
+    my ($body) = @_;
+    return $body if length $body <= 200;
+    return substr($body, 0, 200) . '...';
 }
 
 sub _get_f    { $_[0]->_request_f('GET',    $_[1]) }
 sub _post_f   { $_[0]->_request_f('POST',   $_[1], $_[2]) }
 sub _put_f    { $_[0]->_request_f('PUT',    $_[1], $_[2]) }
 sub _delete_f { $_[0]->_request_f('DELETE', $_[1]) }
+
+# The characters that stay as they are in a path segment: the unreserved
+# ones of RFC 3986 plus '*', a sub-delimiter that RFC 3986 allows in a path
+# segment as it is. The same set as in WWW::Zitadel::Management.
+my $PATH_SAFE = '^A-Za-z0-9\-._~*';
+
+# Every value that is interpolated into the path goes through here. The
+# import of URI::Escape is needed for the module to be loaded -
+# namespace::clean removes the alias, so the call is fully qualified.
+sub _esc {
+    my ($self, $segment) = @_;
+    # "." and ".." cannot be sent as data: the client passes them on as they
+    # are, and many servers and proxies resolve "%2E%2E" all the same.
+    _require('path segment must not be "." or ".."')
+        if $segment eq '.' || $segment eq '..';
+    return URI::Escape::uri_escape_utf8($segment, $PATH_SAFE);
+}
 
 # --- Users ---
 
@@ -106,7 +162,7 @@ sub list_users_f {
 sub get_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_get_f("/users/$user_id");
+    $self->_get_f("/users/" . $self->_esc($user_id));
 }
 
 sub create_human_user_f {
@@ -135,7 +191,7 @@ sub create_human_user_f {
 sub update_user_f {
     my ($self, $user_id, %args) = @_;
     $user_id or _require('user_id required');
-    $self->_put_f("/users/$user_id/profile", {
+    $self->_put_f("/users/" . $self->_esc($user_id) . "/profile", {
         $args{first_name}   ? (firstName   => $args{first_name})   : (),
         $args{last_name}    ? (lastName    => $args{last_name})    : (),
         $args{display_name} ? (displayName => $args{display_name}) : (),
@@ -146,31 +202,31 @@ sub update_user_f {
 sub deactivate_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/_deactivate", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/_deactivate", {});
 }
 
 sub reactivate_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/_reactivate", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/_reactivate", {});
 }
 
 sub lock_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/_lock", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/_lock", {});
 }
 
 sub unlock_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/_unlock", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/_unlock", {});
 }
 
 sub delete_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_delete_f("/users/$user_id");
+    $self->_delete_f("/users/" . $self->_esc($user_id));
 }
 
 # --- Service / machine users ---
@@ -202,13 +258,13 @@ sub list_service_users_f {
 sub get_service_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_get_f("/users/$user_id");
+    $self->_get_f("/users/" . $self->_esc($user_id));
 }
 
 sub delete_service_user_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_delete_f("/users/$user_id");
+    $self->_delete_f("/users/" . $self->_esc($user_id));
 }
 
 # --- Machine keys (JWT auth for service users) ---
@@ -216,7 +272,7 @@ sub delete_service_user_f {
 sub add_machine_key_f {
     my ($self, $user_id, %args) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/keys", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/keys", {
         type => $args{type} // 'KEY_TYPE_JSON',
         $args{expiration_date} ? (expirationDate => $args{expiration_date}) : (),
     });
@@ -225,7 +281,7 @@ sub add_machine_key_f {
 sub list_machine_keys_f {
     my ($self, $user_id, %args) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/keys/_search", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/keys/_search", {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
@@ -237,7 +293,7 @@ sub remove_machine_key_f {
     my ($self, $user_id, $key_id) = @_;
     $user_id or _require('user_id required');
     $key_id  or _require('key_id required');
-    $self->_delete_f("/users/$user_id/keys/$key_id");
+    $self->_delete_f("/users/" . $self->_esc($user_id) . "/keys/" . $self->_esc($key_id));
 }
 
 # --- Password management ---
@@ -245,7 +301,7 @@ sub remove_machine_key_f {
 sub set_password_f {
     my ($self, $user_id, %args) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/password", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/password", {
         password        => $args{password} // _require('password required'),
         $args{change_required} ? (changeRequired => $args{change_required}) : (),
     });
@@ -254,13 +310,13 @@ sub set_password_f {
 sub request_password_reset_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/_reset_password", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/_reset_password", {});
 }
 
 sub resend_email_verification_f {
     my ($self, $user_id) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/email/_resend_verification", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/email/_resend_verification", {});
 }
 
 # --- User metadata ---
@@ -268,9 +324,9 @@ sub resend_email_verification_f {
 sub set_user_metadata_f {
     my ($self, $user_id, $key, $value) = @_;
     $user_id       or _require('user_id required');
-    $key           or _require('key required');
+    (defined $key && length $key) or _require('key required');
     defined $value or _require('value required');
-    $self->_post_f("/users/$user_id/metadata/$key", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/metadata/" . $self->_esc($key), {
         value => encode_base64($value, ''),
     });
 }
@@ -278,14 +334,14 @@ sub set_user_metadata_f {
 sub get_user_metadata_f {
     my ($self, $user_id, $key) = @_;
     $user_id or _require('user_id required');
-    $key     or _require('key required');
-    $self->_get_f("/users/$user_id/metadata/$key");
+    (defined $key && length $key) or _require('key required');
+    $self->_get_f("/users/" . $self->_esc($user_id) . "/metadata/" . $self->_esc($key));
 }
 
 sub list_user_metadata_f {
     my ($self, $user_id, %args) = @_;
     $user_id or _require('user_id required');
-    $self->_post_f("/users/$user_id/metadata/_search", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/metadata/_search", {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
@@ -309,7 +365,7 @@ sub list_projects_f {
 sub get_project_f {
     my ($self, $project_id) = @_;
     $project_id or _require('project_id required');
-    $self->_get_f("/projects/$project_id");
+    $self->_get_f("/projects/" . $self->_esc($project_id));
 }
 
 sub create_project_f {
@@ -326,7 +382,7 @@ sub create_project_f {
 sub update_project_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_put_f("/projects/$project_id", {
+    $self->_put_f("/projects/" . $self->_esc($project_id), {
         name => $args{name} // _require('name required'),
         $args{project_role_assertion}   ? (projectRoleAssertion   => $args{project_role_assertion})   : (),
         $args{project_role_check}       ? (projectRoleCheck       => $args{project_role_check})       : (),
@@ -338,7 +394,7 @@ sub update_project_f {
 sub delete_project_f {
     my ($self, $project_id) = @_;
     $project_id or _require('project_id required');
-    $self->_delete_f("/projects/$project_id");
+    $self->_delete_f("/projects/" . $self->_esc($project_id));
 }
 
 # --- Applications (OIDC) ---
@@ -346,7 +402,7 @@ sub delete_project_f {
 sub list_apps_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_post_f("/projects/$project_id/apps/_search", {
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/apps/_search", {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
@@ -359,13 +415,13 @@ sub get_app_f {
     my ($self, $project_id, $app_id) = @_;
     $project_id or _require('project_id required');
     $app_id     or _require('app_id required');
-    $self->_get_f("/projects/$project_id/apps/$app_id");
+    $self->_get_f("/projects/" . $self->_esc($project_id) . "/apps/" . $self->_esc($app_id));
 }
 
 sub create_oidc_app_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_post_f("/projects/$project_id/apps/oidc", {
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/apps/oidc", {
         name                  => $args{name}          // _require('name required'),
         redirectUris          => $args{redirect_uris} // _require('redirect_uris required'),
         responseTypes         => $args{response_types} // ['OIDC_RESPONSE_TYPE_CODE'],
@@ -384,7 +440,7 @@ sub update_oidc_app_f {
     my ($self, $project_id, $app_id, %args) = @_;
     $project_id or _require('project_id required');
     $app_id     or _require('app_id required');
-    $self->_put_f("/projects/$project_id/apps/$app_id/oidc_config", {
+    $self->_put_f("/projects/" . $self->_esc($project_id) . "/apps/" . $self->_esc($app_id) . "/oidc_config", {
         $args{redirect_uris}           ? (redirectUris            => $args{redirect_uris})           : (),
         $args{response_types}          ? (responseTypes           => $args{response_types})          : (),
         $args{grant_types}             ? (grantTypes              => $args{grant_types})             : (),
@@ -402,7 +458,7 @@ sub delete_app_f {
     my ($self, $project_id, $app_id) = @_;
     $project_id or _require('project_id required');
     $app_id     or _require('app_id required');
-    $self->_delete_f("/projects/$project_id/apps/$app_id");
+    $self->_delete_f("/projects/" . $self->_esc($project_id) . "/apps/" . $self->_esc($app_id));
 }
 
 sub create_saml_app_f {
@@ -419,7 +475,7 @@ sub create_saml_app_f {
         _require('metadata_xml or metadata_url required');
     }
     $body{loginVersion} = $args{login_version} if $args{login_version};
-    $self->_post_f("/projects/$project_id/apps/saml", \%body);
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/apps/saml", \%body);
 }
 
 sub update_saml_app_f {
@@ -435,13 +491,13 @@ sub update_saml_app_f {
         _require('metadata_xml or metadata_url required');
     }
     $body{loginVersion} = $args{login_version} if $args{login_version};
-    $self->_put_f("/projects/$project_id/apps/$app_id/saml_config", \%body);
+    $self->_put_f("/projects/" . $self->_esc($project_id) . "/apps/" . $self->_esc($app_id) . "/saml_config", \%body);
 }
 
 sub create_api_app_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_post_f("/projects/$project_id/apps/api", {
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/apps/api", {
         name => $args{name} // _require('name required'),
         $args{auth_method} ? (authMethodType => $args{auth_method}) : (),
     });
@@ -498,7 +554,7 @@ sub add_org_domain_f {
 sub generate_org_domain_validation_f {
     my ($self, $domain, %args) = @_;
     $domain or _require('domain required');
-    $self->_post_f("/orgs/me/domains/$domain/validation/_generate", {
+    $self->_post_f("/orgs/me/domains/" . $self->_esc($domain) . "/validation/_generate", {
         type => $args{type} // _require('type required'),
     });
 }
@@ -506,13 +562,13 @@ sub generate_org_domain_validation_f {
 sub validate_org_domain_f {
     my ($self, $domain) = @_;
     $domain or _require('domain required');
-    $self->_post_f("/orgs/me/domains/$domain/validation/_validate", {});
+    $self->_post_f("/orgs/me/domains/" . $self->_esc($domain) . "/validation/_validate", {});
 }
 
 sub set_primary_org_domain_f {
     my ($self, $domain) = @_;
     $domain or _require('domain required');
-    $self->_post_f("/orgs/me/domains/$domain/_set_primary", {});
+    $self->_post_f("/orgs/me/domains/" . $self->_esc($domain) . "/_set_primary", {});
 }
 
 sub list_org_domains_f {
@@ -529,7 +585,7 @@ sub list_org_domains_f {
 sub remove_org_domain_f {
     my ($self, $domain) = @_;
     $domain or _require('domain required');
-    $self->_delete_f("/orgs/me/domains/$domain");
+    $self->_delete_f("/orgs/me/domains/" . $self->_esc($domain));
 }
 
 # --- Roles ---
@@ -537,7 +593,7 @@ sub remove_org_domain_f {
 sub add_project_role_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_post_f("/projects/$project_id/roles", {
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/roles", {
         roleKey     => $args{role_key} // _require('role_key required'),
         displayName => $args{display_name} // $args{role_key},
         $args{group} ? (group => $args{group}) : (),
@@ -547,7 +603,7 @@ sub add_project_role_f {
 sub list_project_roles_f {
     my ($self, $project_id, %args) = @_;
     $project_id or _require('project_id required');
-    $self->_post_f("/projects/$project_id/roles/_search", {
+    $self->_post_f("/projects/" . $self->_esc($project_id) . "/roles/_search", {
         query => {
             offset => $args{offset} // 0,
             limit  => $args{limit}  // 100,
@@ -560,7 +616,7 @@ sub update_project_role_f {
     my ($self, $project_id, $role_key, %args) = @_;
     $project_id or _require('project_id required');
     $role_key   or _require('role_key required');
-    $self->_put_f("/projects/$project_id/roles/$role_key", {
+    $self->_put_f("/projects/" . $self->_esc($project_id) . "/roles/" . $self->_esc($role_key), {
         displayName => $args{display_name} // _require('display_name required'),
         $args{group} ? (group => $args{group}) : (),
     });
@@ -570,7 +626,7 @@ sub remove_project_role_f {
     my ($self, $project_id, $role_key) = @_;
     $project_id or _require('project_id required');
     $role_key   or _require('role_key required');
-    $self->_delete_f("/projects/$project_id/roles/$role_key");
+    $self->_delete_f("/projects/" . $self->_esc($project_id) . "/roles/" . $self->_esc($role_key));
 }
 
 # --- User Grants (role assignments) ---
@@ -578,7 +634,7 @@ sub remove_project_role_f {
 sub create_user_grant_f {
     my ($self, %args) = @_;
     my $user_id = $args{user_id} // _require('user_id required');
-    $self->_post_f("/users/$user_id/grants", {
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/grants", {
         projectId => $args{project_id} // _require('project_id required'),
         roleKeys  => $args{role_keys}  // _require('role_keys required'),
     });
@@ -599,7 +655,7 @@ sub update_user_grant_f {
     my ($self, $user_id, $grant_id, %args) = @_;
     $user_id  or _require('user_id required');
     $grant_id or _require('grant_id required');
-    $self->_put_f("/users/$user_id/grants/$grant_id", {
+    $self->_put_f("/users/" . $self->_esc($user_id) . "/grants/" . $self->_esc($grant_id), {
         $args{role_keys} ? (roleKeys => $args{role_keys}) : (),
     });
 }
@@ -608,21 +664,21 @@ sub deactivate_user_grant_f {
     my ($self, $user_id, $grant_id) = @_;
     $user_id  or _require('user_id required');
     $grant_id or _require('grant_id required');
-    $self->_post_f("/users/$user_id/grants/$grant_id/_deactivate", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/grants/" . $self->_esc($grant_id) . "/_deactivate", {});
 }
 
 sub reactivate_user_grant_f {
     my ($self, $user_id, $grant_id) = @_;
     $user_id  or _require('user_id required');
     $grant_id or _require('grant_id required');
-    $self->_post_f("/users/$user_id/grants/$grant_id/_reactivate", {});
+    $self->_post_f("/users/" . $self->_esc($user_id) . "/grants/" . $self->_esc($grant_id) . "/_reactivate", {});
 }
 
 sub delete_user_grant_f {
     my ($self, $user_id, $grant_id) = @_;
     $user_id  or _require('user_id required');
     $grant_id or _require('grant_id required');
-    $self->_delete_f("/users/$user_id/grants/$grant_id");
+    $self->_delete_f("/users/" . $self->_esc($user_id) . "/grants/" . $self->_esc($grant_id));
 }
 
 # --- Identity Providers (IDPs) ---
@@ -641,7 +697,7 @@ sub list_idps_f {
 sub get_idp_f {
     my ($self, $idp_id) = @_;
     $idp_id or _require('idp_id required');
-    $self->_get_f("/idps/$idp_id");
+    $self->_get_f("/idps/" . $self->_esc($idp_id));
 }
 
 sub create_oidc_idp_f {
@@ -785,7 +841,7 @@ sub create_ldap_idp_f {
 sub update_idp_f {
     my ($self, $idp_id, %args) = @_;
     $idp_id or _require('idp_id required');
-    $self->_put_f("/idps/$idp_id", {
+    $self->_put_f("/idps/" . $self->_esc($idp_id), {
         name => $args{name} // _require('name required'),
         $args{display_name_mapping} ? (displayNameMapping => $args{display_name_mapping}) : (),
         $args{username_mapping}     ? (usernameMapping    => $args{username_mapping})     : (),
@@ -796,19 +852,19 @@ sub update_idp_f {
 sub delete_idp_f {
     my ($self, $idp_id) = @_;
     $idp_id or _require('idp_id required');
-    $self->_delete_f("/idps/$idp_id");
+    $self->_delete_f("/idps/" . $self->_esc($idp_id));
 }
 
 sub activate_idp_f {
     my ($self, $idp_id) = @_;
     $idp_id or _require('idp_id required');
-    $self->_post_f("/idps/$idp_id/_activate", {});
+    $self->_post_f("/idps/" . $self->_esc($idp_id) . "/_activate", {});
 }
 
 sub deactivate_idp_f {
     my ($self, $idp_id) = @_;
     $idp_id or _require('idp_id required');
-    $self->_post_f("/idps/$idp_id/_deactivate", {});
+    $self->_post_f("/idps/" . $self->_esc($idp_id) . "/_deactivate", {});
 }
 
 1;
@@ -841,7 +897,18 @@ suffix and return L<Future> objects. Mirrors the full API surface of
 L<WWW::Zitadel::Management>.
 
 Errors are thrown (or returned as failed Futures) as
-L<Net::Async::Zitadel::Error> objects that stringify to their C<message>.
+L<Net::Async::Zitadel::Error> objects that stringify to their C<message>: an
+answer that is not successful, or whose body is not JSON, is a
+L<Net::Async::Zitadel::Error::API>, and a request that gets no answer
+(refused, timeout, TLS) is a L<Net::Async::Zitadel::Error::Network>. What the
+client sent in secret is replaced by C<[redacted]> in an error, and a
+successful answer that is not JSON is described by status, content type and
+length only.
+
+Every value that is interpolated into the path - ids, metadata keys, domain
+names, role keys, grant ids - is escaped. A value that is exactly C<.> or
+C<..> cannot be a path segment and raises a
+L<Net::Async::Zitadel::Error::Validation> before any request.
 
 =head1 SEE ALSO
 

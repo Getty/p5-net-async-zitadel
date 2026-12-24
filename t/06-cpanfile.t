@@ -24,4 +24,12 @@ my ($test_more) = $text =~ /^\s*requires\s+'Test::More',\s*'([^']+)'/m;
 cmp_ok $test_more // 0, '>=', 0.96,
     'cpanfile asks for Test::More 0.96, the first with subtests without a plan';
 
+# verify_token_f is a security check: Crypt::JWT before 0.024 accepts a token
+# that lacks the iss or aud claim even though verify_iss and verify_aud are
+# set, and before 0.023 it does not fail on an unknown kid, which is the
+# error that makes verify_token_f fetch the keys again.
+my ($crypt_jwt) = $text =~ /^\s*requires\s+'Crypt::JWT',\s*'([^']+)'/m;
+cmp_ok $crypt_jwt // 0, '>=', 0.024,
+    'cpanfile asks for Crypt::JWT 0.024, the first that fails on a missing claim';
+
 done_testing;

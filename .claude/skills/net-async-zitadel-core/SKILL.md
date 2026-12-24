@@ -105,9 +105,14 @@ Every endpoint rejects its Future with a typed exception:
 
 - `::Validation` — bad/missing args *before* any HTTP call (empty issuer,
   missing token/client_id, …). Thrown synchronously as a failed Future.
-- `::Network` — OIDC endpoint HTTP failure (discovery/JWKS/userinfo/token non-2xx).
-- `::API` — Management API non-2xx; carries `http_status` (e.g. `"404 Not Found"`)
-  and `api_message` (from the JSON body).
+- `::Network` — no answer (refused, timeout, TLS), and a discovery document or
+  JWKS that cannot be fetched.
+- `::API` — non-2xx from the Management API or from `token_f`, `introspect_f` and
+  `userinfo_f`, and any response body that is not JSON; carries `http_status`
+  (e.g. `"404 Not Found"`) and `api_message`.
+
+No error carries a secret the client sent (`[redacted]`), and a successful answer
+that is not JSON is described by status, content type and length, never by its body.
 
 ```perl
 $z->oidc->userinfo_f($token)->catch(sub {

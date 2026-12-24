@@ -1,6 +1,34 @@
 Revision history for Net-Async-Zitadel
 
 {{$NEXT}}
+    - Security: the Management client escapes every value that goes into the
+      path (ids, metadata keys, domains, role keys, grant ids), as
+      WWW::Zitadel does. A value that is exactly "." or ".." raises
+      Net::Async::Zitadel::Error::Validation before any request. Pass these
+      values unescaped and as characters, not as UTF-8 bytes; the client
+      encodes them.
+    - A request that gets no answer (refused, timeout, TLS) fails with
+      Net::Async::Zitadel::Error::Network, in the Management client as in the
+      OIDC client.
+    - `token_f`, `introspect_f` and `userinfo_f` report an unsuccessful answer
+      as Net::Async::Zitadel::Error::API, with `http_status` and
+      `api_message`, instead of Error::Network. A discovery document or JWKS
+      that cannot be fetched stays Error::Network.
+    - The OIDC client reports a successful answer whose body is not JSON as
+      Net::Async::Zitadel::Error::API.
+    - The Management client fails with Net::Async::Zitadel::Error::API for a
+      successful answer whose body is not JSON; an empty body is an empty
+      hash. An error answer that is not JSON carries the start of its body
+      in `api_message`.
+    - For a successful answer that is not JSON, message and `api_message`
+      name status, content type and length, never the body; secrets the
+      client sent (client secret, tokens, assertion, password) are replaced
+      by `[redacted]` in what an error answer says.
+    - `set_user_metadata_f` and `get_user_metadata_f` accept the key "0".
+    - Require Crypt::JWT 0.024: older releases accept a token without the
+      `iss` or `aud` claim although `verify_token_f` asks for both, and do
+      not fail on an unknown key, the error that makes `verify_token_f` fetch
+      the keys again.
     - Security: `verify_token_f` enforces its signature algorithm allow-list. A
       token signed with an algorithm outside the list (default RS256, RS384,
       RS512) is rejected even when its key is in the JWKS; widen the list for

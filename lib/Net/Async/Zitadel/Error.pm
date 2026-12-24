@@ -69,11 +69,14 @@ Missing/invalid arguments, empty issuer/base_url.
 
 =item L<Net::Async::Zitadel::Error::Network>
 
-OIDC endpoint HTTP failures (discovery, JWKS, userinfo, token).
+A request that never reached a server (refused, timeout, TLS), and a discovery
+document or JWKS that cannot be fetched.
 
 =item L<Net::Async::Zitadel::Error::API>
 
-Management API non-2xx responses. Carries C<http_status> and C<api_message>.
+An answer that was not successful from the Management API or from the C<token>,
+C<introspect> and C<userinfo> endpoints, and a response body that is not JSON.
+Carries C<http_status> and C<api_message>.
 
 =back
 

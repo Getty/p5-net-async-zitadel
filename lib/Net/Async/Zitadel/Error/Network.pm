@@ -1,6 +1,6 @@
 package Net::Async::Zitadel::Error::Network;
 
-# ABSTRACT: Raised when an OIDC endpoint HTTP request fails
+# ABSTRACT: Raised when an HTTP request fails at the transport level
 
 our $VERSION = '0.002';
 
@@ -14,9 +14,13 @@ __END__
 
 =head1 DESCRIPTION
 
-Subclass of L<Net::Async::Zitadel::Error>. Raised on OIDC endpoint HTTP failures
-(discovery, JWKS, userinfo, token) — returned as a failed L<Future>. Inherits
-the C<message> attribute and stringification overload from the base class.
+Subclass of L<Net::Async::Zitadel::Error>. The failure of a L<Future> when a
+request never reached a server: the connection was refused, the name did not
+resolve, the TLS handshake failed or the request timed out, and when the answer
+was cut short. A discovery document or a JWKS that cannot be fetched is
+reported this way as well.
+Inherits the C<message> attribute and stringification overload from the base
+class.
 
 =head1 SEE ALSO
 

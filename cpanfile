@@ -1,5 +1,5 @@
 requires 'perl', '5.010';
-requires 'Crypt::JWT';
+requires 'Crypt::JWT', '0.024';   # verify_iss and verify_aud fail on a missing claim
 requires 'Future';
 requires 'HTTP::Request';
 requires 'IO::Async';
@@ -10,6 +10,7 @@ requires 'Moo';
 requires 'namespace::clean';
 requires 'Net::Async::HTTP';
 requires 'URI';
+requires 'URI::Escape';
 
 on test => sub {
     requires 'Crypt::PK::ECC';

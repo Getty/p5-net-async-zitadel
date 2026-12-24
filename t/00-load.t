@@ -10,5 +10,6 @@ use_ok('Net::Async::Zitadel::Error');
 use_ok('Net::Async::Zitadel::Error::Validation');
 use_ok('Net::Async::Zitadel::Error::Network');
 use_ok('Net::Async::Zitadel::Error::API');
+use_ok('Net::Async::Zitadel::ErrorText');
 
 done_testing;

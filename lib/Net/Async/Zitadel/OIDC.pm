@@ -10,6 +10,7 @@ use URI;
 use Future;
 use Scalar::Util qw(refaddr weaken);
 use Net::Async::Zitadel::Error;
+use Net::Async::Zitadel::ErrorText ();
 use namespace::clean;
 
 our $VERSION = '0.002';
@@ -103,6 +104,84 @@ has _jwks_inflight => (
     default => sub { undef },
 );
 
+# The number of characters of a response body that are copied into an error.
+my $MAX_BODY_IN_ERROR = 200;
+
+# --- Answers ---
+
+# A request that gets no answer (refused, timeout, TLS) fails in
+# Net::Async::HTTP with its own string; report it as a network error.
+sub _send_f {
+    my ($self, $label, $request) = @_;
+    return $request->else(sub {
+        my ($reason, $category, $response) = @_;
+        # An http client with fail_on_error fails the Future for an answer of
+        # the server too; that one is handled like any other answer.
+        return Future->done($response)
+            if ($category // '') eq 'http' && $response && !$response->is_success;
+        return Future->fail(Net::Async::Zitadel::Error::Network->new(
+            message => $label . ' failed: ' . $reason,
+        ));
+    });
+}
+
+sub _shorten {
+    my ($self, $body) = @_;
+    return undef unless defined $body;
+    return $body if length $body <= $MAX_BODY_IN_ERROR;
+    return substr($body, 0, $MAX_BODY_IN_ERROR) . '...';
+}
+
+# The parsed body of a successful answer, as a Future. A body that is not
+# JSON - the page of a proxy, a wrong issuer URL - is a fault of the server.
+sub _decode_json_body_f {
+    my ($self, $response, $label) = @_;
+
+    my $body = $response->decoded_content;
+    my $data;
+    unless (eval { $data = decode_json($body); 1 }) {
+        # Neither the body nor the parser text, which quotes it: a successful
+        # answer can hold tokens and client secrets.
+        my $summary = Net::Async::Zitadel::ErrorText::summary($response, $body);
+        return Future->fail(Net::Async::Zitadel::Error::API->new(
+            message     => $label . ' response is not valid JSON: ' . $summary,
+            http_status => $response->status_line,
+            api_message => $summary,
+        ));
+    }
+    return Future->done($data);
+}
+
+# The OAuth error of a failed answer: the description if the body carries
+# one, the error code otherwise, the start of the body if there is neither.
+sub _api_message {
+    my ($self, $response, @secrets) = @_;
+
+    my $body = $response->decoded_content;
+    return undef unless defined $body && length $body;
+
+    my $data = eval { decode_json($body) };
+    if (ref $data eq 'HASH') {
+        for my $field (qw(error_description error)) {
+            my $value = $data->{$field};
+            next unless defined $value && !ref $value && length $value;
+            return Net::Async::Zitadel::ErrorText::redact($value, @secrets);
+        }
+    }
+    # Redact before the cut, so that no part of a secret survives it.
+    return $self->_shorten(Net::Async::Zitadel::ErrorText::redact($body, @secrets));
+}
+
+# The failed Future for an endpoint that answered, but not successfully.
+sub _endpoint_error_f {
+    my ($self, $response, $label, @secrets) = @_;
+    return Future->fail(Net::Async::Zitadel::Error::API->new(
+        message     => $label . ' failed: ' . $response->status_line,
+        http_status => $response->status_line,
+        api_message => $self->_api_message($response, @secrets),
+    ));
+}
+
 # --- Discovery ---
 
 sub discovery_f {
@@ -114,17 +193,19 @@ sub discovery_f {
 
     my $url = $self->issuer . '/.well-known/openid-configuration';
 
-    return $self->http->GET(URI->new($url))->then(sub {
+    return $self->_send_f('Discovery', $self->http->GET(URI->new($url)))->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
             return Future->fail(Net::Async::Zitadel::Error::Network->new(
                 message => 'Discovery failed: ' . $response->status_line,
             ));
         }
-        my $doc = decode_json($response->decoded_content);
-        $self->_discovery_cache($doc);
-        $self->_discovery_expires(time() + $self->discovery_ttl);
-        return Future->done($doc);
+        return $self->_decode_json_body_f($response, 'Discovery')->then(sub {
+            my ($doc) = @_;
+            $self->_discovery_cache($doc);
+            $self->_discovery_expires(time() + $self->discovery_ttl);
+            return Future->done($doc);
+        });
     });
 }
 
@@ -156,7 +237,7 @@ sub jwks_f {
             // return Future->fail(Net::Async::Zitadel::Error::Validation->new(
                 message => 'No jwks_uri in discovery document',
             ));
-        return $self->http->GET(URI->new($jwks_uri));
+        return $self->_send_f('JWKS fetch', $self->http->GET(URI->new($jwks_uri)));
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
@@ -164,10 +245,12 @@ sub jwks_f {
                 message => 'JWKS fetch failed: ' . $response->status_line,
             ));
         }
-        my $jwks = decode_json($response->decoded_content);
-        $self->_jwks_cache($jwks);
-        $self->_jwks_expires(time() + $self->jwks_ttl);
-        return Future->done($jwks);
+        return $self->_decode_json_body_f($response, 'JWKS')->then(sub {
+            my ($jwks) = @_;
+            $self->_jwks_cache($jwks);
+            $self->_jwks_expires(time() + $self->jwks_ttl);
+            return Future->done($jwks);
+        });
     });
 
     # Store the fetch only while it is pending: a chain that resolved
@@ -262,15 +345,13 @@ sub userinfo_f {
             ));
         my $req = HTTP::Request->new(GET => $endpoint);
         $req->header(Authorization => "Bearer $access_token");
-        return $self->http->do_request(request => $req);
+        return $self->_send_f('UserInfo', $self->http->do_request(request => $req));
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
-            return Future->fail(Net::Async::Zitadel::Error::Network->new(
-                message => 'UserInfo failed: ' . $response->status_line,
-            ));
+            return $self->_endpoint_error_f($response, 'UserInfo', $access_token);
         }
-        return Future->done(decode_json($response->decoded_content));
+        return $self->_decode_json_body_f($response, 'UserInfo');
     });
 }
 
@@ -306,15 +387,14 @@ sub introspect_f {
         $req->header('Content-Type' => 'application/x-www-form-urlencoded');
         $req->content($form->query);
 
-        return $self->http->do_request(request => $req);
+        return $self->_send_f('Introspection', $self->http->do_request(request => $req));
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
-            return Future->fail(Net::Async::Zitadel::Error::Network->new(
-                message => 'Introspection failed: ' . $response->status_line,
-            ));
+            return $self->_endpoint_error_f($response, 'Introspection',
+                $token, $args{client_secret});
         }
-        return Future->done(decode_json($response->decoded_content));
+        return $self->_decode_json_body_f($response, 'Introspection');
     });
 }
 
@@ -342,15 +422,14 @@ sub token_f {
         $req->header('Content-Type' => 'application/x-www-form-urlencoded');
         $req->content($form->query);
 
-        return $self->http->do_request(request => $req);
+        return $self->_send_f('Token endpoint', $self->http->do_request(request => $req));
     })->then(sub {
         my ($response) = @_;
         unless ($response->is_success) {
-            return Future->fail(Net::Async::Zitadel::Error::Network->new(
-                message => 'Token endpoint failed: ' . $response->status_line,
-            ));
+            return $self->_endpoint_error_f($response, 'Token endpoint',
+                Net::Async::Zitadel::ErrorText::form_secrets(%args));
         }
-        return Future->done(decode_json($response->decoded_content));
+        return $self->_decode_json_body_f($response, 'Token endpoint');
     });
 }
 
@@ -446,6 +525,16 @@ JWKS requests, forced refreshes included, are coalesced: if a fetch is
 already in-flight, subsequent callers receive a Future derived from it
 rather than triggering a second HTTP request. Cancelling one caller's Future
 does not cancel the shared fetch.
+
+A failed call fails the Future with a L<Net::Async::Zitadel::Error> subclass.
+A missing argument or a discovery document without the needed endpoint is a
+L<Net::Async::Zitadel::Error::Validation>. An unsuccessful answer of the
+C<userinfo>, C<introspect> or C<token> endpoint is a
+L<Net::Async::Zitadel::Error::API> carrying C<http_status> and C<api_message>
+(the OAuth C<error_description> or C<error>, else the start of the body), and
+so is a successful answer of any endpoint whose body is not JSON. A request
+that gets no answer, and a discovery document or JWKS that cannot be fetched,
+is a L<Net::Async::Zitadel::Error::Network>.
 
 =attr issuer
 
