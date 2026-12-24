@@ -36,10 +36,9 @@ Revision history for Net-Async-Zitadel
       client sent (client secret, tokens, assertion, password) are replaced
       by `[redacted]` in what an error answer says.
     - `set_user_metadata_f` and `get_user_metadata_f` accept the key "0".
-    - Require Crypt::JWT 0.024: older releases accept a token without the
-      `iss` or `aud` claim although `verify_token_f` asks for both, and do
-      not fail on an unknown key, the error that makes `verify_token_f` fetch
-      the keys again.
+    - Require Crypt::JWT 0.030: releases before 0.029 reject every token,
+      because they take no string for the `iss` check, and 0.029 rejects
+      every PS256, PS384 and PS512 token.
     - Security: `verify_token_f` enforces its signature algorithm allow-list. A
       token signed with an algorithm outside the list (default RS256, RS384,
       RS512) is rejected even when its key is in the JWKS; widen the list for

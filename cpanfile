@@ -1,5 +1,5 @@
 requires 'perl', '5.020';   # Future needs it
-requires 'Crypt::JWT', '0.024';   # verify_iss and verify_aud fail on a missing claim
+requires 'Crypt::JWT', '0.030';   # string verify_iss/verify_aud (0.029), PS* with a JWKS key
 requires 'Future';
 requires 'HTTP::Request';
 requires 'IO::Async';
