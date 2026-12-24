@@ -1,0 +1,17 @@
+---
+class: standard
+completed: 2026-12-24T02:08:57Z
+created: 2026-12-24T01:12:12Z
+id: 12
+priority: high
+started: 2026-12-24T02:08:57Z
+status: done
+tags:
+- sibling
+title: Requests with credentials follow no redirect; issuer check; bounded redaction
+updated: 2026-12-24T02:08:57Z
+---
+
+Management, token_f, introspect_f and userinfo_f requests are not redirected; a 3xx is Error::API with status and target origin. ErrorText runs in linear time and replaces overlapping values completely.
+
+Nach Review: Discovery/JWKS folgen nur im selben Origin, issuer wird geprueft, ErrorText auf 64 KiB begrenzt. Alle Testdateien PASS (1145).
