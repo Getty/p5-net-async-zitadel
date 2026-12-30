@@ -2,7 +2,7 @@ package Net::Async::Zitadel::Error::API;
 
 # ABSTRACT: Raised when Zitadel answers with an error or no usable body
 
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 use Moo;
 extends 'Net::Async::Zitadel::Error';

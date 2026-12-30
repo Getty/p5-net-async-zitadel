@@ -2,7 +2,7 @@ package Net::Async::Zitadel::Error::Network;
 
 # ABSTRACT: Raised when an HTTP request fails at the transport level
 
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 use Moo;
 extends 'Net::Async::Zitadel::Error';

@@ -1,5 +1,7 @@
 Revision history for Net-Async-Zitadel
 
+{{$NEXT}}
+
 0.002     2026-12-30 06:11:22Z
     - Requests that carry credentials (Management API, `token_f`,
       `introspect_f`, `userinfo_f`) follow no redirect, also with an `http`

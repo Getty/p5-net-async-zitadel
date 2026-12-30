@@ -11,7 +11,7 @@ use namespace::clean;
 
 extends 'IO::Async::Notifier';
 
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 # IO::Async::Notifier is a non-Moo parent: its new() hands every constructor
 # key to configure(), which croaks on keys it does not recognise. Strip our

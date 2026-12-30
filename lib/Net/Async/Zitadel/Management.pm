@@ -13,7 +13,7 @@ use Net::Async::Zitadel::Error;
 use Net::Async::Zitadel::ErrorText ();
 use namespace::clean;
 
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 has base_url => (
     is       => 'ro',

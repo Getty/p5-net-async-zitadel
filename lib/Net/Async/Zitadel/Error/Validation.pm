@@ -2,7 +2,7 @@ package Net::Async::Zitadel::Error::Validation;
 
 # ABSTRACT: Raised for missing or invalid arguments before any HTTP call
 
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 use Moo;
 extends 'Net::Async::Zitadel::Error';
